@@ -34,6 +34,8 @@ HOST, PORT = "127.0.0.1", 8765
 INTERNET_HOST = "1.1.1.1"
 CF_DOWN = "https://speed.cloudflare.com/__down?bytes={n}"
 CF_UP = "https://speed.cloudflare.com/__up"
+# Cloudflare rejects Python's default User-Agent (error 1010), so name the app.
+UA = {"User-Agent": "netcheck/1.0 (home network meter)"}
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _lock = threading.Lock()
 DEFAULT_SETTINGS = {"plan_name": "Waoo Fiber Extra 1000/1000", "plan_down_mbps": 1000.0, "plan_up_mbps": 1000.0}
@@ -199,16 +201,18 @@ def speedtest(seconds: float = 6.0, streams: int = 8) -> dict[str, Any]:
     stop = time.monotonic() + seconds
 
     def down() -> None:
-        try:
-            with urllib.request.urlopen(CF_DOWN.format(n=200_000_000), timeout=10) as r:
-                while time.monotonic() < stop:
-                    chunk = r.read(65536)
-                    if not chunk:
-                        break
-                    with _lock:
-                        total[0] += len(chunk)
-        except Exception:  # noqa: BLE001
-            pass
+        # Cloudflare refuses requests above ~50 MB, so fetch 25 MB at a time until time is up.
+        while time.monotonic() < stop:
+            try:
+                with urllib.request.urlopen(urllib.request.Request(CF_DOWN.format(n=25_000_000), headers=UA), timeout=10) as r:
+                    while time.monotonic() < stop:
+                        chunk = r.read(65536)
+                        if not chunk:
+                            break
+                        with _lock:
+                            total[0] += len(chunk)
+            except Exception:  # noqa: BLE001
+                return
 
     t0 = time.monotonic()
     threads = [threading.Thread(target=down) for _ in range(streams)]
@@ -226,7 +230,7 @@ def speedtest(seconds: float = 6.0, streams: int = 8) -> dict[str, Any]:
         end = time.monotonic() + seconds / 2
         while time.monotonic() < end:
             try:
-                req = urllib.request.Request(CF_UP, data=payload, method="POST")
+                req = urllib.request.Request(CF_UP, data=payload, method="POST", headers=UA)
                 with urllib.request.urlopen(req, timeout=15) as r:
                     r.read()
                 with _lock:
