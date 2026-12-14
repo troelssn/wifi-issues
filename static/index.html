@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Netværksmåler</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2330; --muted:#6b7280; --line:#e5e7eb;
+          --good:#16a34a; --mid:#d97706; --bad:#dc2626; --grey:#9ca3af; --accent:#2563eb; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.45 system-ui, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:20px 28px 8px; display:flex; align-items:baseline; gap:16px; flex-wrap:wrap; }
+  h1 { font-size:22px; margin:0; }
+  header .sub { color:var(--muted); }
+  main { display:grid; grid-template-columns:repeat(auto-fit,minmax(340px,1fr)); gap:16px; padding:12px 28px 40px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px 20px; }
+  .card h2 { font-size:15px; margin:0 0 12px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+  .wide { grid-column:1/-1; }
+  .verdict { display:flex; align-items:center; gap:18px; }
+  .badge { font-size:28px; font-weight:700; padding:10px 22px; border-radius:10px; color:#fff; background:var(--grey); }
+  .badge.God { background:var(--good); } .badge.Middel { background:var(--mid); } .badge.Dårlig { background:var(--bad); }
+  .kpis { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
+  .kpi .v { font-size:26px; font-weight:650; font-variant-numeric:tabular-nums; }
+  .kpi .l { color:var(--muted); font-size:13px; }
+  .meta { color:var(--muted); font-size:13px; margin-top:10px; }
+  svg.spark { width:100%; height:60px; margin-top:8px; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  input { font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:8px; }
+  button { font:inherit; padding:8px 14px; border:0; border-radius:8px; background:var(--accent); color:#fff; cursor:pointer; }
+  button.ghost { background:transparent; color:var(--muted); padding:2px 6px; }
+  button:disabled { opacity:.5; cursor:wait; }
+  .bars .room { display:grid; grid-template-columns:120px 1fr 110px 24px; gap:10px; align-items:center; margin:8px 0; }
+  .bar { height:18px; background:#eef0f3; border-radius:5px; overflow:hidden; }
+  .bar > div { height:100%; border-radius:5px; }
+  .small { font-size:12px; color:var(--muted); }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:500; }
+  .dot { display:inline-block; width:11px; height:11px; border-radius:50%; background:var(--grey); }
+  .dot.green { background:var(--good); } .dot.yellow { background:var(--mid); } .dot.red { background:var(--bad); }
+  ol.advice { margin:0; padding-left:20px; } ol.advice li { margin:0 0 12px; }
+  .tag { display:inline-block; font-size:12px; padding:1px 7px; border-radius:20px; background:#eef0f3; margin-right:4px; }
+  .warn { background:#fff7ed; border:1px solid #fed7aa; padding:10px 12px; border-radius:8px; }
+  .legend { font-size:12px; color:var(--muted); margin-top:8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Netværksmåler</h1>
+  <span class="sub">Gå rundt i huset og mål hvert rum. Intet ændres, og alt gemmes lokalt.</span>
+</header>
+<main>
+  <section class="card">
+    <h2>Samlet vurdering</h2>
+    <div class="verdict"><div id="badge" class="badge">?</div><div id="verdictText"></div></div>
+    <div class="meta row" style="margin-top:14px">
+      Abonnement: <input id="plan" type="number" min="0" style="width:90px" placeholder="fx 500"> Mbit ned
+      <button class="ghost" onclick="savePlan()">Gem</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Live</h2>
+    <div id="liveWarn"></div>
+    <div class="kpis">
+      <div class="kpi"><div class="v" id="kDbm">–</div><div class="l">Signal (dBm)</div></div>
+      <div class="kpi"><div class="v" id="kRouter">–</div><div class="l">Til router (ms)</div></div>
+      <div class="kpi"><div class="v" id="kNet">–</div><div class="l">Til internet (ms)</div></div>
+    </div>
+    <svg class="spark" id="spark" viewBox="0 0 300 60" preserveAspectRatio="none"></svg>
+    <div class="meta" id="liveMeta"></div>
+  </section>
+
+  <section class="card wide">
+    <h2>Rum for rum</h2>
+    <div class="row">
+      <input id="room" placeholder="Rumnavn, fx Stue" maxlength="40">
+      <button id="measureBtn" onclick="measure()">Mål dette rum</button>
+      <span class="small" id="measureStatus">En måling tager ca. 15 sekunder.</span>
+    </div>
+    <div class="bars" id="rooms" style="margin-top:14px"></div>
+    <div class="legend">Søjlen er download-hastighed. Farven er signalstyrke: grøn bedre end -60 dBm, gul til -70, rød svagere. "Punkt" viser hvilket mesh-punkt computeren var forbundet til.</div>
+  </section>
+
+  <section class="card wide">
+    <h2>Det bør du gøre (vigtigst først)</h2>
+    <ol class="advice" id="advice"></ol>
+  </section>
+
+  <section class="card">
+    <h2>Router</h2>
+    <div id="router" class="small">Henter…</div>
+  </section>
+
+  <section class="card wide">
+    <h2>Enheder på netværket</h2>
+    <div class="row"><button id="scanBtn" onclick="scan()">Scan netværket</button><span class="small" id="scanStatus">Tager ca. 30 sekunder.</span></div>
+    <div id="devices" style="margin-top:12px"></div>
+    <div class="legend"><span class="dot green"></span> god · <span class="dot yellow"></span> middel · <span class="dot red"></span> problem · <span class="dot"></span> kan ikke ses udefra</div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fmt = v => v == null ? "–" : (Math.round(v * 10) / 10).toLocaleString("da-DK");
+const sigColor = d => d == null ? "var(--grey)" : d >= -60 ? "var(--good)" : d >= -70 ? "var(--mid)" : "var(--bad)";
+const history = [];
+let pointNames = {};
+
+async function api(path, body) {
+  const r = await fetch(path, body ? {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)} : {});
+  return r.json();
+}
+
+async function tick() {
+  try {
+    const d = await api("/api/live");
+    const w = d.wifi || {};
+    if (w.error) {
+      $("liveWarn").innerHTML = `<div class="warn"><b>${esc(w.error)}</b><br>${esc(w.hint || "")}</div>`;
+    } else $("liveWarn").innerHTML = "";
+    $("kDbm").textContent = w.dbm ?? "–";
+    $("kDbm").style.color = sigColor(w.dbm);
+    $("kRouter").textContent = fmt(d.router_ping?.avg_ms);
+    $("kNet").textContent = d.internet_ping?.loss_pct === 100 ? "ingen" : fmt(d.internet_ping?.avg_ms);
+    if (!w.error) $("liveMeta").textContent =
+      `${w.ssid} · ${w.band || ""} kanal ${w.channel ?? "?"} · ${w.auth || ""} · link ${fmt(w.rx_mbps)} Mbit · punkt ${w.bssid}${w.dbm_estimated ? " · dBm anslået ud fra %" : ""}`;
+    history.push({dbm:w.dbm, ms:d.internet_ping?.avg_ms});
+    if (history.length > 60) history.shift();
+    drawSpark();
+  } catch (e) { $("liveMeta").textContent = "Ingen forbindelse til måleren. Kører netcheck.py?"; }
+  setTimeout(tick, 2500);
+}
+
+function drawSpark() {
+  const n = history.length, W = 300, H = 60;
+  const x = i => n < 2 ? 0 : i * W / (n - 1);
+  const line = (key, lo, hi, color) => {
+    const pts = history.map((h, i) => h[key] == null ? null : `${x(i)},${H - (Math.min(Math.max(h[key], lo), hi) - lo) / (hi - lo) * H}`).filter(Boolean);
+    return `<polyline fill="none" stroke="${color}" stroke-width="2" points="${pts.join(" ")}"/>`;
+  };
+  $("spark").innerHTML = line("dbm", -90, -30, "var(--accent)") + line("ms", 0, 150, "#a855f7");
+  $("spark").insertAdjacentHTML("beforeend", "");
+}
+
+async function refresh() {
+  const s = await api("/api/state");
+  if (s.settings?.plan_down_mbps) $("plan").value = s.settings.plan_down_mbps;
+  $("badge").className = "badge " + (s.verdict.level || "");
+  $("badge").textContent = s.verdict.level || "?";
+  $("verdictText").textContent = s.verdict.text;
+
+  const bss = [...new Set(s.rooms.map(r => r.wifi?.bssid).filter(Boolean))];
+  pointNames = Object.fromEntries(bss.map((b, i) => [b, String.fromCharCode(65 + i)]));
+  const max = Math.max(s.settings?.plan_down_mbps || 0, ...s.rooms.map(r => r.speed?.down_mbps || 0), 1);
+  $("rooms").innerHTML = s.rooms.length ? s.rooms.map(r => {
+    const d = r.speed?.down_mbps || 0, dbm = r.wifi?.dbm;
+    return `<div class="room"><div><b>${esc(r.room)}</b><div class="small">punkt ${pointNames[r.wifi?.bssid] || "?"} · ${esc(r.wifi?.band || "")}</div></div>
+      <div class="bar" title="${esc(r.at)}"><div style="width:${d / max * 100}%;background:${sigColor(dbm)}"></div></div>
+      <div><b>${fmt(d)}</b> Mbit<div class="small">${dbm ?? "?"} dBm · ${fmt(r.internet_ping?.avg_ms)} ms · op ${fmt(r.speed?.up_mbps)}</div></div>
+      <button class="ghost" title="Slet" onclick="delRoom('${esc(r.room).replace(/'/g, "\\'")}')">✕</button></div>`;
+  }).join("") : `<div class="small">Ingen rum målt endnu. Stil dig i et rum, skriv navnet og tryk "Mål dette rum".</div>`;
+
+  $("advice").innerHTML = s.advice.map(a =>
+    `<li><b>${esc(a.title)}</b><br>${esc(a.what)}<br><span class="tag">Indsats: ${esc(a.effort)}</span><span class="tag">Gevinst: ${esc(a.gain)}</span></li>`).join("");
+
+  if (s.devices) renderDevices(s.devices);
+}
+
+async function measure() {
+  const room = $("room").value.trim();
+  if (!room) { $("room").focus(); return; }
+  $("measureBtn").disabled = true;
+  $("measureStatus").textContent = `Måler ${room}… stå stille med computeren.`;
+  try {
+    const r = await api("/api/rooms", {room});
+    $("measureStatus").textContent = r.error ? r.error : `${room}: ${fmt(r.speed?.down_mbps)} Mbit ned. Gå til næste rum.`;
+    $("room").value = "";
+  } finally { $("measureBtn").disabled = false; refresh(); }
+}
+
+async function delRoom(room) { await api("/api/rooms/delete", {room}); refresh(); }
+async function savePlan() { await api("/api/settings", {plan_down_mbps: $("plan").value}); refresh(); }
+
+async function loadRouter() {
+  const r = await api("/api/router");
+  $("router").innerHTML = r.error ? esc(r.error) : `
+    <table>
+      <tr><th>IP</th><td>${esc(r.ip)}</td></tr>
+      <tr><th>Model</th><td>${esc(r.title || r.server || "Ukendt (ingen webside fundet)")}</td></tr>
+      <tr><th>Svartid</th><td>${fmt(r.ping?.avg_ms)} ms (maks ${r.ping?.max_ms ?? "–"}, tab ${r.ping?.loss_pct}%)</td></tr>
+      <tr><th>Firmware</th><td>${esc(r.firmware_note)}</td></tr>
+      ${r.admin_url ? `<tr><th>Admin</th><td><a href="${esc(r.admin_url)}" target="_blank">${esc(r.admin_url)}</a></td></tr>` : ""}
+    </table>`;
+}
+
+async function scan() {
+  $("scanBtn").disabled = true;
+  $("scanStatus").textContent = "Scanner…";
+  try { const d = await api("/api/devices"); renderDevices(d); }
+  finally { $("scanBtn").disabled = false; refresh(); }
+}
+
+function renderDevices(d) {
+  if (d.error) { $("devices").textContent = d.error; return; }
+  const list = d.devices;
+  const ok = list.filter(x => x.security === "green" && x.conn !== "red").length;
+  $("scanStatus").textContent = `${list.length} enheder på ${d.network} (scannet ${d.scanned_at.replace("T", " ")}). ${ok} ser fine ud, ${list.length - ok} bør tjekkes.`;
+  $("devices").innerHTML = `<table><tr><th>Enhed</th><th>IP</th><th title="Forbindelse">Forb.</th><th title="Opdateringer">Opd.</th><th title="Sikkerhed">Sikk.</th><th>Detaljer</th></tr>` +
+    list.map(x => `<tr><td><b>${esc(x.type)}</b><div class="small">${esc(x.name || "")}</div></td><td>${esc(x.ip)}</td>
+      <td><span class="dot ${x.conn}" title="${x.latency_ms == null ? "svarer ikke på ping" : x.latency_ms + " ms"}"></span></td>
+      <td><span class="dot ${x.updates}" title="${esc(x.updates_note)}"></span></td>
+      <td><span class="dot ${x.security}" title="${esc(x.security_note)}"></span></td>
+      <td class="small">${esc(x.ports.join(", ") || "–")}${x.security === "red" ? "<br><b>" + esc(x.security_note) + "</b>" : ""}</td></tr>`).join("") + "</table>";
+}
+
+tick(); refresh(); loadRouter();
+</script>
+</body>
+</html>
