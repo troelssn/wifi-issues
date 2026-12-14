@@ -6,9 +6,13 @@ Idéen kommer fra [ai-savvy.dk: Internetproblemer og mesh-punkter](https://ai-sa
 
 ## Kør
 
+Hent koden (grøn "Code"-knap > Download ZIP, eller `git clone https://github.com/troelssn/wifi-issues`), og kør i mappen:
+
 ```powershell
 python netcheck.py
 ```
+
+Skriv dit abonnements hastighed øverst på siden, så appen kan sammenligne.
 
 Siden åbner på http://127.0.0.1:8765. Det kræver Windows og Python 3.10 eller nyere. Kun standardbiblioteket bruges, så der skal intet installeres.
 

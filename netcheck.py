@@ -38,7 +38,7 @@ CF_UP = "https://speed.cloudflare.com/__up"
 UA = {"User-Agent": "netcheck/1.0 (home network meter)"}
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _lock = threading.Lock()
-DEFAULT_SETTINGS = {"plan_name": "Waoo Fiber Extra 1000/1000", "plan_down_mbps": 1000.0, "plan_up_mbps": 1000.0}
+DEFAULT_SETTINGS: dict[str, Any] = {}
 
 
 # ---------------------------------------------------------------- helpers
@@ -189,7 +189,7 @@ def router() -> dict[str, Any]:
                 break
         except Exception:  # noqa: BLE001 - any failure just means no web UI found
             continue
-    info["firmware_note"] = "Firmware-status kan ikke ses udefra. Log ind på routeren eller i dens app (fx Waoo-appen eller mesh-systemets app) og se efter 'Opdatering'."
+    info["firmware_note"] = "Firmware-status kan ikke ses udefra. Log ind på routeren eller i dens app (fx udbyderens eller mesh-systemets app) og se efter 'Opdatering'."
     return info
 
 
