@@ -4,7 +4,11 @@ En lokal netværksmåler til hjemmenettet. Den finder ud af, om ustabilt interne
 
 Idéen kommer fra [ai-savvy.dk: Internetproblemer og mesh-punkter](https://ai-savvy.dk/blog/internetproblemer-mesh-punkter-claude-prompt). Fuldt WiFi-signal betyder kun, at du har god kontakt til det nærmeste mesh-punkt. Det siger intet om, hvor godt det punkt selv er forbundet videre til hovedpunktet.
 
-## Kør
+## Webversion
+
+**https://troelssn.github.io/wifi-issues/**: virker i enhver browser, også på telefonen. Den måler download, upload og svartid rum for rum, og du vælger selv, hvor mange WiFi-streger enheden viser. En hjemmeside kan ikke læse signal, mesh-punkt, router eller enheder, så det kræver den fulde version nedenfor. Koden ligger i `docs/index.html`, og målingerne gemmes kun i browseren.
+
+## Fuld version (Windows)
 
 Hent koden (grøn "Code"-knap > Download ZIP, eller `git clone https://github.com/troelssn/wifi-issues`), og kør i mappen:
 

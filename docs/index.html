@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Netværksmåler – rum for rum</title>
+<meta name="description" content="Mål internethastighed og svartid i hvert rum og find de dårlige mesh-punkter. Alt gemmes kun i din browser.">
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2330; --muted:#6b7280; --line:#e5e7eb;
+          --good:#16a34a; --mid:#d97706; --bad:#dc2626; --grey:#9ca3af; --accent:#2563eb; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:20px 20px 4px; max-width:1100px; margin:0 auto; }
+  h1 { font-size:24px; margin:0 0 4px; }
+  header p { margin:0; color:var(--muted); }
+  main { display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:14px; padding:14px 20px 40px; max-width:1100px; margin:0 auto; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px 18px; }
+  .card h2 { font-size:14px; margin:0 0 12px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+  .wide { grid-column:1/-1; }
+  .verdict { display:flex; align-items:center; gap:16px; }
+  .badge { font-size:26px; font-weight:700; padding:10px 20px; border-radius:10px; color:#fff; background:var(--grey); }
+  .badge.God { background:var(--good); } .badge.Middel { background:var(--mid); } .badge.Dårlig { background:var(--bad); }
+  .kpis { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+  .kpi .v { font-size:24px; font-weight:650; font-variant-numeric:tabular-nums; }
+  .kpi .l { color:var(--muted); font-size:13px; }
+  svg.spark { width:100%; height:56px; margin-top:8px; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  label.f { display:flex; flex-direction:column; gap:4px; font-size:13px; color:var(--muted); }
+  input, select { font:inherit; padding:9px 10px; border:1px solid var(--line); border-radius:8px; background:#fff; color:var(--ink); }
+  button { font:inherit; padding:10px 16px; border:0; border-radius:8px; background:var(--accent); color:#fff; cursor:pointer; }
+  button.ghost { background:transparent; color:var(--muted); padding:4px 8px; }
+  button:disabled { opacity:.5; cursor:wait; }
+  .progress { height:6px; background:#eef0f3; border-radius:3px; overflow:hidden; margin-top:10px; display:none; }
+  .progress > div { height:100%; width:0; background:var(--accent); transition:width .3s; }
+  .room { display:grid; grid-template-columns:minmax(90px,140px) 1fr 120px 28px; gap:10px; align-items:center; margin:10px 0; }
+  .bar { height:20px; background:#eef0f3; border-radius:5px; overflow:hidden; }
+  .bar > div { height:100%; border-radius:5px; }
+  .small { font-size:12px; color:var(--muted); }
+  ol.advice { margin:0; padding-left:20px; } ol.advice li { margin:0 0 12px; }
+  .tag { display:inline-block; font-size:12px; padding:1px 7px; border-radius:20px; background:#eef0f3; margin-right:4px; }
+  .note { background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; padding:10px 12px; font-size:14px; }
+  .legend { font-size:12px; color:var(--muted); margin-top:8px; }
+  a { color:var(--accent); }
+  @media (max-width:520px) { .room { grid-template-columns:1fr 90px 28px; } .room .bar { grid-column:1/-1; grid-row:2; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>📶 Netværksmåler</h1>
+  <p>Gå rundt i huset med telefonen eller computeren, og mål hvert rum. Så kan du se, hvor nettet er dårligt.</p>
+</header>
+<main>
+  <section class="card">
+    <h2>Samlet vurdering</h2>
+    <div class="verdict"><div id="badge" class="badge">?</div><div id="verdictText"></div></div>
+    <div class="row" style="margin-top:14px">
+      <label class="f">Abonnement ned (Mbit)<input id="plan" type="number" min="0" inputmode="numeric" style="width:120px" placeholder="fx 1000"></label>
+      <label class="f">op (Mbit)<input id="planUp" type="number" min="0" inputmode="numeric" style="width:120px" placeholder="fx 1000"></label>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Live svartid</h2>
+    <div class="kpis">
+      <div class="kpi"><div class="v" id="kNow">–</div><div class="l">Nu (ms)</div></div>
+      <div class="kpi"><div class="v" id="kAvg">–</div><div class="l">Gennemsnit (ms)</div></div>
+      <div class="kpi"><div class="v" id="kJit">–</div><div class="l">Udsving (ms)</div></div>
+    </div>
+    <svg class="spark" id="spark" viewBox="0 0 300 56" preserveAspectRatio="none"></svg>
+    <div class="small">Svartid til internettet hvert andet sekund. Hop og huller betyder ustabil forbindelse.</div>
+  </section>
+
+  <section class="card wide">
+    <h2>Rum for rum</h2>
+    <div class="row">
+      <label class="f">Rum<input id="room" placeholder="fx Stue" maxlength="40"></label>
+      <label class="f">WiFi-signal på enheden
+        <select id="signal">
+          <option value="">Ved ikke</option>
+          <option value="full">Fuldt (alle streger)</option>
+          <option value="mid">Middel</option>
+          <option value="weak">Svagt (1 streg)</option>
+          <option value="cable">Kabel, ikke WiFi</option>
+        </select>
+      </label>
+      <button id="measureBtn" onclick="measure()" style="align-self:flex-end">Mål dette rum</button>
+    </div>
+    <div class="progress" id="progress"><div></div></div>
+    <div class="small" id="status" style="margin-top:8px">En måling tager ca. 15 sekunder. Stå stille imens.</div>
+    <div id="rooms" style="margin-top:10px"></div>
+    <div class="legend">Bjælken er download. Farven er signalet du valgte: grøn fuldt, gul middel, rød svagt, blå kabel, grå ved ikke.</div>
+  </section>
+
+  <section class="card wide">
+    <h2>Det bør du gøre (vigtigst først)</h2>
+    <ol class="advice" id="advice"></ol>
+  </section>
+
+  <section class="card wide">
+    <h2>Om målingen</h2>
+    <div class="note">
+      Hastigheden måles mod Cloudflares offentlige testserver (speed.cloudflare.com) med fyldedata. Dine målinger gemmes kun i denne browser og sendes ingen steder hen.<br><br>
+      En hjemmeside må ikke læse signalstyrke, mesh-punkt, routeren eller de andre enheder på dit net. Det kan den fulde version, som du kører på en Windows-computer:
+      <a href="https://github.com/troelssn/wifi-issues">github.com/troelssn/wifi-issues</a>.<br><br>
+      Idé og prompt: <a href="https://ai-savvy.dk/blog/internetproblemer-mesh-punkter-claude-prompt">ai-savvy.dk – Internetproblemer og mesh-punkter</a>.
+    </div>
+    <div class="row" style="margin-top:10px"><button class="ghost" onclick="clearAll()">Slet alle målinger</button></div>
+  </section>
+</main>
+
+<script>
+const CF = "https://speed.cloudflare.com";
+const KEY = "netcheck-web-v1";
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = v => v == null ? "–" : (Math.round(v * 10) / 10).toLocaleString("da-DK");
+const SIG = { full:["Fuldt","var(--good)"], mid:["Middel","var(--mid)"], weak:["Svagt","var(--bad)"], cable:["Kabel","var(--accent)"], "":["Ved ikke","var(--grey)"] };
+
+let state = JSON.parse(localStorage.getItem(KEY) || "{}");
+state.rooms ??= []; state.plan ??= null; state.planUp ??= null;
+const save = () => localStorage.setItem(KEY, JSON.stringify(state));
+
+// ---------------------------------------------------------------- measuring
+
+async function pingOnce() {
+  const t0 = performance.now();
+  try {
+    const r = await fetch(`${CF}/__down?bytes=0&r=${Math.random()}`, {cache:"no-store"});
+    await r.arrayBuffer();
+    return performance.now() - t0;
+  } catch { return null; }
+}
+
+async function latency(n = 10) {
+  await pingOnce(); // warm up the connection
+  const times = [];
+  for (let i = 0; i < n; i++) times.push(await pingOnce());
+  const ok = times.filter(t => t != null);
+  const avg = ok.length ? ok.reduce((a, b) => a + b, 0) / ok.length : null;
+  const jitter = ok.length > 1 ? ok.slice(1).reduce((s, t, i) => s + Math.abs(t - ok[i]), 0) / (ok.length - 1) : null;
+  return { avg, jitter, loss: Math.round(100 * (n - ok.length) / n) };
+}
+
+async function download(seconds = 6, streams = 6, onTick) {
+  let bytes = 0;
+  const stop = performance.now() + seconds * 1000;
+  const ctrl = new AbortController();
+  const worker = async () => {
+    while (performance.now() < stop) {
+      try {
+        const r = await fetch(`${CF}/__down?bytes=25000000&r=${Math.random()}`, {cache:"no-store", signal:ctrl.signal});
+        const reader = r.body.getReader();
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          bytes += value.length;
+          if (performance.now() >= stop) { ctrl.abort(); return; }
+        }
+      } catch { return; }
+    }
+  };
+  const t0 = performance.now();
+  const timer = setInterval(() => onTick?.(Math.min(1, (performance.now() - t0) / (seconds * 1000))), 250);
+  await Promise.all(Array.from({length: streams}, worker));
+  clearInterval(timer);
+  const dt = (performance.now() - t0) / 1000;
+  return bytes ? bytes * 8 / dt / 1e6 : null;
+}
+
+async function upload(seconds = 5, streams = 3, onTick) {
+  const chunk = new Uint8Array(8_000_000);
+  let bytes = 0;
+  const stop = performance.now() + seconds * 1000;
+  const worker = async () => {
+    while (performance.now() < stop) {
+      try {
+        const r = await fetch(`${CF}/__up`, {method:"POST", body:chunk, headers:{"Content-Type":"text/plain"}, cache:"no-store"});
+        await r.arrayBuffer();
+        bytes += chunk.length;
+      } catch { return; }
+    }
+  };
+  const t0 = performance.now();
+  const timer = setInterval(() => onTick?.(Math.min(1, (performance.now() - t0) / (seconds * 1000))), 250);
+  await Promise.all(Array.from({length: streams}, worker));
+  clearInterval(timer);
+  const dt = (performance.now() - t0) / 1000;
+  return bytes ? bytes * 8 / dt / 1e6 : null;
+}
+
+let measuring = false;
+async function measure() {
+  const name = $("room").value.trim();
+  if (!name) { $("room").focus(); return; }
+  measuring = true;
+  $("measureBtn").disabled = true;
+  $("progress").style.display = "block";
+  const bar = $("progress").firstElementChild;
+  const step = (txt, p) => { $("status").textContent = txt; bar.style.width = `${Math.round(p * 100)}%`; };
+  try {
+    step(`Måler svartid i ${name}…`, 0.02);
+    const lat = await latency();
+    step("Måler download…", 0.15);
+    const down = await download(6, 6, p => step("Måler download…", 0.15 + p * 0.5));
+    step("Måler upload…", 0.65);
+    const up = await upload(5, 3, p => step("Måler upload…", 0.65 + p * 0.35));
+    const entry = { room:name, signal:$("signal").value, at:new Date().toISOString(), down, up, lat:lat.avg, jitter:lat.jitter, loss:lat.loss };
+    state.rooms = state.rooms.filter(r => r.room.toLowerCase() !== name.toLowerCase()).concat(entry);
+    save();
+    step(down == null ? "Målingen fejlede. Er der forbindelse til internettet?" : `${name}: ${fmt(down)} Mbit ned, ${fmt(up)} op. Gå til næste rum.`, 1);
+    $("room").value = "";
+  } finally {
+    measuring = false;
+    $("measureBtn").disabled = false;
+    setTimeout(() => $("progress").style.display = "none", 800);
+    render();
+  }
+}
+
+// ---------------------------------------------------------------- verdict and advice
+
+function verdict() {
+  const rooms = state.rooms;
+  if (!rooms.length) return { level:null, text:"Mål mindst ét rum for at få en vurdering." };
+  const bad = [], mid = [];
+  for (const r of rooms) {
+    const d = r.down || 0;
+    if (d < 10 || r.loss >= 10) bad.push(r.room);
+    else if (d < 50 || (state.plan && d < 0.25 * state.plan) || r.lat > 60 || r.jitter > 30 || r.loss > 0) mid.push(r.room);
+  }
+  if (bad.length) return { level:"Dårlig", text:`Dårlig forbindelse i: ${bad.join(", ")}.` };
+  if (mid.length) return { level:"Middel", text:`Det kan blive bedre i: ${mid.join(", ")}.` };
+  return { level:"God", text:"Alle målte rum har god forbindelse." };
+}
+
+function advice() {
+  const tips = [];
+  const rooms = state.rooms;
+  const wifiRooms = rooms.filter(r => r.signal !== "cable");
+  const best = Math.max(0, ...rooms.map(r => r.down || 0));
+  for (const r of wifiRooms) {
+    const d = r.down || 0;
+    if (r.signal === "full" && best && d < 0.35 * best) tips.push([100, {
+      title:`Flyt mesh-punktet der dækker '${r.room}'`,
+      what:`Fuldt signal, men kun ${fmt(d)} Mbit mod ${fmt(best)} i bedste rum. Fuldt signal betyder kun god kontakt til det nærmeste mesh-punkt. Punktet har dårlig forbindelse videre til hovedpunktet. Flyt det tættere på hovedpunktet eller forbind det med kabel.`,
+      effort:"Let", gain:"Stor"}]);
+    else if (r.signal === "weak") tips.push([90, {
+      title:`Svagt signal i '${r.room}'`,
+      what:`Flyt et mesh-punkt nærmere, men stil det et sted, hvor det selv har godt signal til hovedpunktet.`,
+      effort:"Let", gain:"Stor"}]);
+    else if (best && d < 0.35 * best && !r.signal) tips.push([70, {
+      title:`'${r.room}' er meget langsommere end resten`,
+      what:`${fmt(d)} Mbit mod ${fmt(best)} i bedste rum. Se hvor mange streger enheden viser her. Er der fuldt signal, ligger problemet i mesh-punktets forbindelse tilbage.`,
+      effort:"Let", gain:"Stor"}]);
+    if (r.jitter > 30 || r.loss > 0) tips.push([60, {
+      title:`Ustabil forbindelse i '${r.room}'`,
+      what:`Svartiden svinger ${fmt(r.jitter)} ms${r.loss ? ` og ${r.loss} % af forsøgene gik tabt` : ""}. Det giver hakkende video og opkald. Prøv at flytte mesh-punktet væk fra mikrobølgeovn, akvarium og tykke vægge.`,
+      effort:"Let", gain:"Middel"}]);
+  }
+  const cable = rooms.filter(r => r.signal === "cable");
+  if (state.plan && best && best < 0.4 * state.plan) tips.push([80, {
+    title:"Internettet leverer ikke det, du betaler for",
+    what:cable.length
+      ? `Selv med kabel får du kun ${fmt(Math.max(...cable.map(r => r.down || 0)))} af ${fmt(state.plan)} Mbit. Genstart routeren, og kontakt udbyderen hvis det ikke hjælper.`
+      : `Bedste måling er ${fmt(best)} af ${fmt(state.plan)} Mbit. Over WiFi er 40-70 % normalt. Mål med kabel direkte i routeren for at se, om det er forbindelsen eller WiFi.`,
+    effort:"Middel", gain:"Stor"}]);
+  if (state.planUp) {
+    const bu = Math.max(0, ...rooms.map(r => r.up || 0));
+    if (bu && bu < 0.4 * state.planUp) tips.push([50, {
+      title:"Upload er langt under abonnementet",
+      what:`Bedste upload er ${fmt(bu)} af ${fmt(state.planUp)} Mbit. Mål med kabel for at se, om det er WiFi eller forbindelsen.`,
+      effort:"Let", gain:"Middel"}]);
+  }
+  if (rooms.length && !cable.length) tips.push([20, {
+    title:"Mål én gang med kabel",
+    what:"Sæt en computer direkte i routeren med kabel og mål. Så kan du se, hvad forbindelsen kan, uden at WiFi spiller ind.",
+    effort:"Let", gain:"Overblik"}]);
+  tips.push([10, {
+    title:"Opdatér router og mesh-punkter",
+    what:"Hjemmesiden kan ikke se, om de er opdateret. Åbn routerens eller mesh-systemets app og installér ventende opdateringer.",
+    effort:"Let", gain:"Middel (sikkerhed)"}]);
+  const seen = new Set();
+  return tips.sort((a, b) => b[0] - a[0]).map(t => t[1]).filter(t => !seen.has(t.title) && seen.add(t.title)).slice(0, 5);
+}
+
+// ---------------------------------------------------------------- rendering
+
+function render() {
+  $("plan").value = state.plan ?? "";
+  $("planUp").value = state.planUp ?? "";
+  const v = verdict();
+  $("badge").className = "badge " + (v.level || "");
+  $("badge").textContent = v.level || "?";
+  $("verdictText").textContent = v.text;
+  const max = Math.max(state.plan || 0, ...state.rooms.map(r => r.down || 0), 1);
+  $("rooms").innerHTML = state.rooms.length ? state.rooms.map((r, i) => {
+    const [sigName, color] = SIG[r.signal || ""];
+    return `<div class="room"><div><b>${esc(r.room)}</b><div class="small">${sigName}</div></div>
+      <div class="bar"><div style="width:${(r.down || 0) / max * 100}%;background:${color}"></div></div>
+      <div><b>${fmt(r.down)}</b> Mbit<div class="small">op ${fmt(r.up)} · ${fmt(r.lat)} ms</div></div>
+      <button class="ghost" title="Slet" onclick="delRoom(${i})">✕</button></div>`;
+  }).join("") : `<div class="small">Ingen rum målt endnu. Stil dig i et rum, skriv navnet, vælg hvor mange streger enheden viser, og tryk "Mål dette rum".</div>`;
+  $("advice").innerHTML = advice().map(a =>
+    `<li><b>${esc(a.title)}</b><br>${esc(a.what)}<br><span class="tag">Indsats: ${esc(a.effort)}</span><span class="tag">Gevinst: ${esc(a.gain)}</span></li>`).join("");
+}
+
+function delRoom(i) { state.rooms.splice(i, 1); save(); render(); }
+function clearAll() { if (confirm("Slet alle målinger?")) { state.rooms = []; save(); render(); } }
+$("plan").onchange = e => { state.plan = +e.target.value || null; save(); render(); };
+$("planUp").onchange = e => { state.planUp = +e.target.value || null; save(); render(); };
+
+// ---------------------------------------------------------------- live latency
+
+const hist = [];
+async function tick() {
+  if (!measuring && !document.hidden) {
+    const t = await pingOnce();
+    hist.push(t);
+    if (hist.length > 60) hist.shift();
+    const ok = hist.filter(x => x != null);
+    $("kNow").textContent = t == null ? "ingen" : fmt(t);
+    $("kAvg").textContent = ok.length ? fmt(ok.reduce((a, b) => a + b, 0) / ok.length) : "–";
+    $("kJit").textContent = ok.length > 1 ? fmt(ok.slice(1).reduce((s, x, i) => s + Math.abs(x - ok[i]), 0) / (ok.length - 1)) : "–";
+    const W = 300, H = 56, n = hist.length;
+    const pts = hist.map((h, i) => h == null ? null : `${n < 2 ? 0 : i * W / (n - 1)},${H - Math.min(h, 200) / 200 * H}`).filter(Boolean);
+    const lost = hist.map((h, i) => h == null ? `<line x1="${i * W / Math.max(n - 1, 1)}" x2="${i * W / Math.max(n - 1, 1)}" y1="0" y2="${H}" stroke="var(--bad)" stroke-width="2"/>` : "").join("");
+    $("spark").innerHTML = `<polyline fill="none" stroke="var(--accent)" stroke-width="2" points="${pts.join(" ")}"/>${lost}`;
+  }
+  setTimeout(tick, 2000);
+}
+
+render();
+tick();
+</script>
+</body>
+</html>
