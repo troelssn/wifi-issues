@@ -36,6 +36,7 @@ CF_DOWN = "https://speed.cloudflare.com/__down?bytes={n}"
 CF_UP = "https://speed.cloudflare.com/__up"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _lock = threading.Lock()
+DEFAULT_SETTINGS = {"plan_name": "Waoo Fiber Extra 1000/1000", "plan_down_mbps": 1000.0, "plan_up_mbps": 1000.0}
 
 
 # ---------------------------------------------------------------- helpers
@@ -186,13 +187,13 @@ def router() -> dict[str, Any]:
                 break
         except Exception:  # noqa: BLE001 - any failure just means no web UI found
             continue
-    info["firmware_note"] = "Firmware-status kan ikke ses udefra. Log ind på routeren eller i dens app (fx YouSee/Deco/Eero-appen) og se efter 'Opdatering'."
+    info["firmware_note"] = "Firmware-status kan ikke ses udefra. Log ind på routeren eller i dens app (fx Waoo-appen eller mesh-systemets app) og se efter 'Opdatering'."
     return info
 
 
 # ---------------------------------------------------------------- speed
 
-def speedtest(seconds: float = 6.0, streams: int = 4) -> dict[str, Any]:
+def speedtest(seconds: float = 6.0, streams: int = 8) -> dict[str, Any]:
     result: dict[str, Any] = {}
     total = [0]
     stop = time.monotonic() + seconds
@@ -218,7 +219,7 @@ def speedtest(seconds: float = 6.0, streams: int = 4) -> dict[str, Any]:
     dt = time.monotonic() - t0
     result["down_mbps"] = round(total[0] * 8 / dt / 1e6, 1) if total[0] else None
 
-    payload = b"0" * 5_000_000
+    payload = b"0" * 25_000_000
     sent = [0]
 
     def up() -> None:
@@ -234,7 +235,7 @@ def speedtest(seconds: float = 6.0, streams: int = 4) -> dict[str, Any]:
                 break
 
     t0 = time.monotonic()
-    threads = [threading.Thread(target=up) for _ in range(2)]
+    threads = [threading.Thread(target=up) for _ in range(4)]
     for t in threads:
         t.start()
     for t in threads:
@@ -385,7 +386,7 @@ def verdict(rooms: list[dict], settings: dict) -> dict[str, Any]:
         lat = (r.get("internet_ping") or {}).get("avg_ms") or 0
         if d < 10 or (dbm is not None and dbm < -78) or loss >= 10:
             bad.append(r["room"])
-        elif d < 50 or (plan and d < 0.4 * plan) or (dbm is not None and dbm < -67) or lat > 60 or loss > 0:
+        elif d < 50 or (plan and d < 0.25 * plan) or (dbm is not None and dbm < -67) or lat > 60 or loss > 0:
             mid.append(r["room"])
     if bad:
         return {"level": "Dårlig", "text": f"Dårlig forbindelse i: {', '.join(bad)}."}
@@ -426,11 +427,19 @@ def advice(rooms: list[dict], settings: dict, devs: dict | None) -> list[dict[st
                 "what": f"{lat:.0f} ms til routeren (bør være under ca. 10 ms). Det tyder på forstyrrelser eller en dårlig mesh-forbindelse. Prøv et andet WiFi-kanalvalg i routerens app.",
                 "effort": "Middel", "gain": "Middel"}))
 
-    if plan and best and best < 0.6 * plan:
+    # WiFi rarely delivers more than ~60 % of a fibre line, so only flag clear shortfalls.
+    if plan and best and best < 0.4 * plan:
         tips.append((80, {
             "title": "Internettet leverer ikke det, du betaler for",
-            "what": f"Bedste måling er {best:.0f} Mbit mod {plan:.0f} Mbit i abonnementet. Mål med kabel direkte i routeren. Er det stadig lavt, så kontakt udbyderen.",
+            "what": f"Bedste måling er {best:.0f} Mbit mod {plan:.0f} Mbit i abonnementet. Over WiFi er 40-70 % af en fiberforbindelse normalt. Sæt computeren i routeren med kabel og mål igen. Er det stadig lavt, så kontakt udbyderen.",
             "effort": "Middel", "gain": "Stor"}))
+    plan_up = settings.get("plan_up_mbps")
+    ups = [((r.get("speed") or {}).get("up_mbps") or 0) for r in rooms]
+    if plan_up and ups and max(ups) < 0.4 * plan_up:
+        tips.append((60, {
+            "title": "Upload er langt under abonnementet",
+            "what": f"Bedste upload er {max(ups):.0f} Mbit mod {plan_up:.0f} Mbit. Mål med kabel for at se, om det er WiFi eller forbindelsen.",
+            "effort": "Let", "gain": "Middel"}))
     if len(rooms) >= 2 and len({(r.get('wifi') or {}).get('bssid') for r in rooms}) == 1:
         tips.append((30, {
             "title": "Alle rum bruger samme adgangspunkt",
@@ -506,7 +515,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json(_last_devices)
         elif path == "/api/state":
             rooms = load_json(ROOMS_FILE, [])
-            settings = load_json(SETTINGS_FILE, {})
+            settings = {**DEFAULT_SETTINGS, **load_json(SETTINGS_FILE, {})}
             self._json({"rooms": rooms, "settings": settings, "devices": _last_devices,
                         "verdict": verdict(rooms, settings), "advice": advice(rooms, settings, _last_devices)})
         else:
@@ -526,7 +535,7 @@ class Handler(BaseHTTPRequestHandler):
             save_json(ROOMS_FILE, rooms)
             self._json({"ok": True})
         elif path == "/api/settings":
-            settings = load_json(SETTINGS_FILE, {})
+            settings = {**DEFAULT_SETTINGS, **load_json(SETTINGS_FILE, {})}
             for key in ("plan_down_mbps", "plan_up_mbps"):
                 if key in data:
                     settings[key] = float(data[key]) if data[key] not in (None, "") else None

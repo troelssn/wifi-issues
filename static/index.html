@@ -41,6 +41,12 @@
   ol.advice { margin:0; padding-left:20px; } ol.advice li { margin:0 0 12px; }
   .tag { display:inline-block; font-size:12px; padding:1px 7px; border-radius:20px; background:#eef0f3; margin-right:4px; }
   .warn { background:#fff7ed; border:1px solid #fed7aa; padding:10px 12px; border-radius:8px; }
+  .devgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:12px; }
+  .dev { border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+  .dev.alert { border-color:#fca5a5; background:#fef2f2; }
+  .devhead { display:flex; justify-content:space-between; gap:8px; }
+  .dev ul { list-style:none; padding:0; margin:8px 0 4px; font-size:13px; }
+  .dev li { margin:4px 0; }
   .legend { font-size:12px; color:var(--muted); margin-top:8px; }
 </style>
 </head>
@@ -54,8 +60,10 @@
     <h2>Samlet vurdering</h2>
     <div class="verdict"><div id="badge" class="badge">?</div><div id="verdictText"></div></div>
     <div class="meta row" style="margin-top:14px">
-      Abonnement: <input id="plan" type="number" min="0" style="width:90px" placeholder="fx 500"> Mbit ned
+      Abonnement: <input id="plan" type="number" min="0" style="width:80px"> ned /
+      <input id="planUp" type="number" min="0" style="width:80px"> op Mbit
       <button class="ghost" onclick="savePlan()">Gem</button>
+      <span id="planName"></span>
     </div>
   </section>
 
@@ -147,6 +155,8 @@ function drawSpark() {
 async function refresh() {
   const s = await api("/api/state");
   if (s.settings?.plan_down_mbps) $("plan").value = s.settings.plan_down_mbps;
+  if (s.settings?.plan_up_mbps) $("planUp").value = s.settings.plan_up_mbps;
+  $("planName").textContent = s.settings?.plan_name || "";
   $("badge").className = "badge " + (s.verdict.level || "");
   $("badge").textContent = s.verdict.level || "?";
   $("verdictText").textContent = s.verdict.text;
@@ -181,7 +191,7 @@ async function measure() {
 }
 
 async function delRoom(room) { await api("/api/rooms/delete", {room}); refresh(); }
-async function savePlan() { await api("/api/settings", {plan_down_mbps: $("plan").value}); refresh(); }
+async function savePlan() { await api("/api/settings", {plan_down_mbps: $("plan").value, plan_up_mbps: $("planUp").value}); refresh(); }
 
 async function loadRouter() {
   const r = await api("/api/router");
@@ -207,12 +217,18 @@ function renderDevices(d) {
   const list = d.devices;
   const ok = list.filter(x => x.security === "green" && x.conn !== "red").length;
   $("scanStatus").textContent = `${list.length} enheder på ${d.network} (scannet ${d.scanned_at.replace("T", " ")}). ${ok} ser fine ud, ${list.length - ok} bør tjekkes.`;
-  $("devices").innerHTML = `<table><tr><th>Enhed</th><th>IP</th><th title="Forbindelse">Forb.</th><th title="Opdateringer">Opd.</th><th title="Sikkerhed">Sikk.</th><th>Detaljer</th></tr>` +
-    list.map(x => `<tr><td><b>${esc(x.type)}</b><div class="small">${esc(x.name || "")}</div></td><td>${esc(x.ip)}</td>
-      <td><span class="dot ${x.conn}" title="${x.latency_ms == null ? "svarer ikke på ping" : x.latency_ms + " ms"}"></span></td>
-      <td><span class="dot ${x.updates}" title="${esc(x.updates_note)}"></span></td>
-      <td><span class="dot ${x.security}" title="${esc(x.security_note)}"></span></td>
-      <td class="small">${esc(x.ports.join(", ") || "–")}${x.security === "red" ? "<br><b>" + esc(x.security_note) + "</b>" : ""}</td></tr>`).join("") + "</table>";
+  const connText = x => x.latency_ms == null ? "Svarer ikke på ping" : `Svarer på ${x.latency_ms} ms`;
+  $("devices").innerHTML = `<div class="devgrid">` + list.map(x => `
+    <div class="dev ${x.security === "red" ? "alert" : ""}">
+      <div class="devhead"><b>${esc(x.type)}</b><span class="small">${esc(x.ip)}</span></div>
+      <div class="small">${esc(x.name || "Intet navn")}</div>
+      <ul>
+        <li><span class="dot ${x.conn}"></span> Forbindelse: ${esc(connText(x))}</li>
+        <li><span class="dot ${x.updates}"></span> Opdatering: ${esc(x.updates_note)}</li>
+        <li><span class="dot ${x.security}"></span> Sikkerhed: ${esc(x.security_note)}</li>
+      </ul>
+      ${x.ports.length ? `<div class="small">Tjenester: ${esc(x.ports.join(", "))}</div>` : ""}
+    </div>`).join("") + "</div>";
 }
 
 tick(); refresh(); loadRouter();

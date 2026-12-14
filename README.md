@@ -30,6 +30,10 @@ Siden viser en samlet vurdering (God / Middel / Dårlig), live signal og svartid
 
 - Værktøjet læser og måler kun. Det ændrer intet på routeren eller andre enheder, og det gætter ikke adgangskoder.
 - Alle målinger ligger lokalt i `data/`, som ikke kommer med i git.
+- Hastighedstesten henter og sender fyldedata til Cloudflares testserver. Der sendes ingen oplysninger om dit net, men det er den eneste trafik, der forlader huset.
+- Over WiFi er 40-70 % af en 1000 Mbit-fiberforbindelse normalt. Den fulde hastighed ses kun med kabel.
+
+Se `PROMPT.md` for den prompt, appen er bygget efter.
 - Firmware og opdateringer kan ikke ses udefra. De skal tjekkes i routerens eller enhedens app.
 
 ## Tips til placering
